@@ -74,6 +74,12 @@ public sealed class OrderService(
 
         context.Orders.Add(order);
         await checkoutCart.ClearAsync(userId, ct);
+        await stockLedger.DeductAsync(
+            items.Select(i => new StockDeductLine(i.ProductID, i.Quantity)).ToList(),
+            "SALE",
+            $"Checkout by user #{userId}",
+            userId,
+            ct);
         await context.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return MapDetail(order);
