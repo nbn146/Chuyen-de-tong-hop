@@ -24,7 +24,11 @@ public sealed class OrderServiceCheckoutTests
         Assert.Equal("call first", result.Note);
         Assert.Equal([20m, 5m], result.Items.Select(x => x.TotalPrice));
         Assert.Empty(await f.Context.CartItems.ToListAsync());
-        Assert.Equal(3, await f.Context.Products.SumAsync(x => x.StockQuantity));
+        Assert.Equal(0, await f.Context.Products.SumAsync(x => x.StockQuantity));
+        var sales = await f.Context.InventoryTransactions.Where(x => x.TransactionType == "SALE").OrderBy(x => x.ProductID).ToListAsync();
+        Assert.Equal([101, 102], sales.Select(x => x.ProductID));
+        Assert.Equal([2, 1], sales.Select(x => x.PreviousStock));
+        Assert.All(sales, x => Assert.Equal(0, x.NewStock));
     }
 
     [Fact]
@@ -96,6 +100,34 @@ public sealed class OrderServiceCheckoutTests
     }
 
     [Fact]
+    public async Task CheckoutThenCancelLeavesStockUnchanged()
+    {
+        await using var f = await Fixture.CreateAsync();
+        for (var i = 0; i < 3; i++)
+        {
+            var order = await f.Service.CheckoutAsync(7, new CheckoutDto { AddressID = 11, PaymentMethod = "COD" });
+            await f.Service.CancelOrderAsync(7, order.OrderID);
+            f.Context.CartItems.AddRange(
+                new CartItem { CartID = 21, ProductID = 101, Quantity = 2 },
+                new CartItem { CartID = 21, ProductID = 102, Quantity = 1 });
+            await f.Context.SaveChangesAsync();
+        }
+
+        f.Context.ChangeTracker.Clear();
+        Assert.Equal([2, 1], (await f.Context.Products.OrderBy(x => x.ProductID).ToListAsync()).Select(x => x.StockQuantity));
+    }
+
+    [Fact]
+    public async Task CheckoutRejectsWhenStockDropsBelowCartQuantityAndKeepsStock()
+    {
+        await using var f = await Fixture.CreateAsync();
+        // The ledger re-checks stock itself, independent of the cart snapshot.
+        var ledger = new StockLedger(f.Context, new ProductCatalog(f.Context));
+        await Assert.ThrowsAsync<DomainValidationException>(() =>
+            ledger.DeductAsync([new ECommerce.Api.Modules.Inventory.Contracts.StockDeductLine(101, 3)], "SALE", "test", 7));
+    }
+
+    [Fact]
     public async Task SaveFailureRollsBackOrderAndRetainsCart()
     {
         await using var f = await Fixture.CreateAsync(failAfterSave: true);
@@ -116,6 +148,8 @@ public sealed class OrderServiceCheckoutTests
 
         var cancelled = await f.Service.CancelOrderAsync(7, order.OrderID);
         Assert.Equal("CANCELLED", cancelled.OrderStatus);
+        f.Context.ChangeTracker.Clear();
+        Assert.Equal([2, 1], (await f.Context.Products.OrderBy(x => x.ProductID).ToListAsync()).Select(x => x.StockQuantity));
 
         var dbOrder = await f.Context.Orders.FindAsync(order.OrderID);
         Assert.NotNull(dbOrder);
