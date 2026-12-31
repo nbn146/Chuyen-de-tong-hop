@@ -1,96 +1,159 @@
-# Báo cáo kiểm thử baseline và CI — QA-01, QA-02
+# Báo cáo kiểm thử QA-01 và QA-02
 
-Người thực hiện: Trần An Bình (Test CI/CD)
-Repo: nbn146/Chuyen-de-tong-hop, nhánh `main`, commit `be84db1`
-Phạm vi: QA-01 (chạy baseline, test plan, bug list) và QA-02 (kiểm tra workflow CI kế thừa). QA-03 phụ thuộc FE-02, FE-03, BE-03, AI-02 nên chưa thực hiện.
+- Người thực hiện: Trần An Bình (Test CI/CD)
+- Ngày cập nhật: 31/12/2026
+- Baseline: nhánh `main`, commit `be84db1`
+- Nhánh sửa CI: `feature/QA-02-ci-report`, PR #8
 
-## 1. Môi trường chạy
+## 1. Tóm tắt
 
-| Thành phần | Yêu cầu dự án | Môi trường thực tế |
+- Backend: 98/98 test đạt trên GitHub Actions.
+- Frontend: 67/67 test đạt, build thành công, lint 0 lỗi và 26 cảnh báo.
+- CI trên `main` không khởi động được. Đã sửa trong PR #8, cả hai job `backend` và `frontend` đều đạt.
+- Đã ghi 4 lỗi thành issue #9 đến #12. Lỗi nặng nhất là khóa ký JWT bị commit lên repo công khai.
+- `main` và `develop` chưa có branch protection hoặc ruleset.
+- Bộ 200 ca kiểm thử thủ công có 15 ca Fail. Đối chiếu với code hiện tại, 1 ca đã được sửa, 2 ca mới sửa một phần, 3 ca nằm ngoài phạm vi và 9 ca vẫn còn.
+
+## 2. Kết quả chạy baseline (QA-01)
+
+### Môi trường
+
+| Nơi chạy | Hệ điều hành | Phiên bản |
 |---|---|---|
-| Node.js | 24.x (`engines`, CI) | 22.24.0 (không có Node 24 trên máy chạy) |
-| npm | — | 10.9.9 |
-| .NET SDK | 10.0.x (CI) | Không cài được (không tải được từ dot.net, apt không có gói) |
+| GitHub Actions | `windows-latest` | .NET SDK 10.0.x, Node.js 24.x |
+| Máy chạy riêng | Linux | Node.js 22.24.0, npm 10.9.9, không có .NET SDK |
 
-## 2. Kết quả chạy baseline
+### Backend
 
-### Frontend (`frontend/`)
+Chạy trên GitHub Actions: https://github.com/nbn146/Chuyen-de-tong-hop/actions/runs/52919771808
 
 | Lệnh | Kết quả |
 |---|---|
-| `npm ci` | Thành công |
-| `npm test` | Đạt: 27/27 file, 67/67 test |
-| `npm run build` (tsc -b + vite build) | Đạt, không lỗi |
-| `npm run lint` (oxlint) | Exit 0, 0 lỗi, 26 cảnh báo (chủ yếu `react-hooks/exhaustive-deps` và `set-state-in-effect`) |
+| `dotnet restore backend/ECommerce.slnx` | Đạt |
+| `dotnet build backend/ECommerce.slnx --configuration Release --no-restore` | Đạt |
+| `dotnet test backend/ECommerce.slnx --configuration Release --no-build --no-restore` | Đạt 98/98, 0 lỗi, 0 bỏ qua |
 
-Lưu ý: workflow CI không chạy lint, nên 26 cảnh báo không làm PR bị đỏ.
+### Frontend
 
-### Backend (`backend/`)
+Số liệu dưới đây lấy từ máy chạy riêng. Các bước tương ứng cũng đạt trên GitHub Actions với Node.js 24.
 
-Chưa chạy được `dotnet restore/build/test` trên máy này. Đây là việc cần làm trên máy có .NET 10 SDK hoặc trên GitHub Actions. Dự án có 24 file test `.cs` trong `backend/tests/ECommerce.Api.Tests/`, bao gồm auth, cart, checkout, order, admin, profile, address, product search, và các test kiểm tra ranh giới module.
+| Lệnh (trong thư mục `frontend`) | Kết quả |
+|---|---|
+| `npm ci` | Đạt |
+| `npm test` | Đạt 67/67 test, 27/27 file |
+| `npm run build` | Đạt |
+| `npm run lint` | 0 lỗi, 26 cảnh báo |
 
-## 3. Đánh giá workflow CI (QA-02)
+## 3. CI và ruleset (QA-02)
 
-File: `.github/workflows/ci.yml`
+### Thay đổi trong `ci.yml`
 
-Đã có:
-- Trigger: PR vào `main`, `develop`, `Dquang_backend`; push vào `develop`, `Dquang_backend`.
-- Job `backend` (windows-latest, .NET 10): restore → build → test trên `backend/ECommerce.slnx`.
-- Job `frontend` (windows-latest, Node 24): `npm ci` → `npm test` → `npm run build`.
+| Vấn đề ở baseline | Cách sửa |
+|---|---|
+| Workflow lỗi ngay khi khởi động, không tạo job nào | Bỏ điều kiện `if: hashFiles(...)` ở cấp job `frontend` |
+| Không kiểm tra lint | Thêm bước `npm run lint` |
+| Không lưu báo cáo test | Lưu artifact `backend-test-report` (TRX) và `frontend-test-report` (JUnit), kể cả khi test lỗi |
 
-Còn thiếu hoặc cần xử lý:
-- (Đã sửa trong nhánh này) Thêm bước lint cho frontend.
-- Chưa có job deploy/CD (thuộc QA-03).
-- (Đã sửa trong nhánh này) Thêm upload test report: `backend-test-report` (.trx) và `frontend-test-report` (JUnit XML).
-- (Đã sửa trong nhánh này) Xóa điều kiện `if: hashFiles(...)` ở cấp job frontend: điều kiện này làm workflow không khởi động được job nào.
-- Ruleset/branch protection: không xác minh được từ đây. Cần kiểm tra trong Settings → Rules của repo; không coi là đã bật chỉ vì có workflow.
-- Workflow chạy trên `windows-latest`, nên các lệnh shell phải tương thích Windows (repo đã làm vậy).
+### Branch protection và ruleset
 
-Thay đổi trong nhánh `feature/QA-02-ci-report`: thêm bước `npm run lint`, xuất JUnit cho Vitest, xuất TRX cho `dotnet test`, upload cả hai báo cáo dưới dạng artifact (chạy cả khi test lỗi), và bỏ điều kiện `hashFiles` ở job frontend. Đã kiểm tra: file YAML hợp lệ; lệnh Vitest với JUnit chạy được (67/67 test đạt).
+Kiểm tra ngày 31/12/2026 qua GitHub API: repo không có ruleset nào, `main` và `develop` đều ở trạng thái không được bảo vệ. Vì vậy hiện vẫn có thể push thẳng hoặc merge khi CI lỗi.
 
-## 4. Test plan tóm tắt
+Chủ repo cần cấu hình trong Settings, theo mục 4 của `docs/git-workflow.md`:
 
-| Nhóm | Nội dung | Cách chạy | Trạng thái |
+- Bắt buộc có Pull Request và ít nhất 1 người duyệt.
+- Bắt buộc hai check `backend` và `frontend` đạt.
+- Bắt buộc xử lý hết các trao đổi trong PR.
+- Chặn force push và xóa nhánh.
+
+### Còn thiếu
+
+- Chưa có job deploy, thuộc QA-03.
+- GitHub cảnh báo các action `@v4` đang dùng Node.js 20 đã ngừng hỗ trợ. Chưa gây lỗi, nên nâng phiên bản trong lần sửa CI tiếp theo.
+
+## 4. Danh sách lỗi
+
+Bước tái hiện, expected và actual đầy đủ nằm trong từng issue.
+
+| Mã | Issue | Mức độ | Mô tả | Phụ trách | Trạng thái |
+|---|---|---|---|---|---|
+| BUG-01 | #9 | Cao | Khóa ký JWT được commit trong `appsettings.json` và `appsettings.Development.json` | Backend | Chưa sửa |
+| BUG-02 | #11 | Thấp | `AllowedHosts` là `*`, cần giới hạn trước khi deploy | Backend | Chưa sửa |
+| BUG-03 | #10 | Thấp | Frontend có 26 cảnh báo lint | Frontend | Chưa sửa |
+| BUG-04 | #12 | Trung bình | CI không khởi động được, thiếu lint và báo cáo test | Test CI/CD | Đã sửa, chờ merge PR #8 |
+
+## 5. Phát hiện thêm khi đọc code
+
+Các mục này được phát hiện bằng cách đọc code, chưa chạy tái hiện. Cần Backend xác nhận trước khi tạo issue.
+
+| Mã | Mức độ | Phát hiện | Vị trí |
 |---|---|---|---|
-| Unit/integration backend | Auth, cart, checkout, order, admin, profile, address, product search | `dotnet test backend/ECommerce.slnx` | Chưa chạy được ở máy này |
-| Unit frontend | 27 file test | `npm test` | Đạt 67/67 |
-| Build | TypeScript + Vite | `npm run build` | Đạt |
-| Lint | oxlint | `npm run lint` | Đạt (0 lỗi, 26 cảnh báo) |
-| Bảo mật | Khóa JWT, phân quyền, IDOR | Rà soát cấu hình và code | Phát hiện BUG-01 |
-| E2E (sau M2/M3) | Đăng nhập → mua COD → lịch sử → hủy → admin cập nhật đơn | Thủ công hoặc Playwright | Chưa làm (QA-03) |
+| PH-01 | Cao | Hai yêu cầu trừ kho cùng lúc có thể cùng đọc một số tồn và ghi đè nhau, dẫn đến bán vượt tồn. Ảnh hưởng cả xuất kho và đặt hàng | `ProductCatalog.AdjustStockAsync` |
+| PH-02 | Trung bình | Khách vẫn hủy được đơn `CONFIRMED`, trong khi quy tắc BR-05 chỉ cho hủy đơn `PENDING` | `OrderService.CancelOrderAsync` |
+| PH-03 | Trung bình | Admin có thể chuyển trạng thái đơn đi lùi, ví dụ từ `SHIPPING` về `PENDING` | `OrderAdministration.UpdateOrderStatusAsync` |
+| PH-04 | Thấp | Khách hủy đơn nhưng lịch sử trạng thái không được ghi | `OrderService.CancelOrderAsync` |
+| PH-05 | Trung bình | API hủy đơn đã có nhưng giao diện khách hàng chưa có nút hủy | `frontend/src/features/orders` |
 
-## 5. Bug list
+## 6. Test plan
 
-### BUG-01 — Khóa ký JWT nằm trong file cấu hình được commit (Mức: Cao)
-- Vị trí: `backend/src/ECommerce.Api/appsettings.json` và `appsettings.Development.json`, mục `Jwt:Key`.
-- Mô tả: Khóa ký JWT được ghi cứng trong repo công khai. Bất kỳ ai đọc repo đều có thể tự ký token hợp lệ với quyền tùy ý, kể cả quyền Admin nếu claim `role` được tin cậy.
-- Mong đợi: Khóa chỉ lấy từ biến môi trường hoặc User Secrets; file trong repo chỉ có giá trị giữ chỗ hoặc để trống.
-- Thực tế: Giá trị thật có trong cả hai file (không ghi lại giá trị trong báo cáo này).
-- Cách tái hiện: Mở `appsettings.json` trên GitHub, mục `Jwt`.
-- Đề xuất: Xoay khóa mới, chuyển sang User Secrets/biến môi trường, thêm `appsettings.Local.json` vào `.gitignore` (đã có), và kiểm tra lịch sử git vì khóa cũ vẫn còn trong commit cũ.
-- Gán cho: Backend (Đăng Quang), theo quy định "lỗi gán lại cho chủ phần mã nguồn".
+### Mức kiểm thử
 
-### BUG-02 — Cấu hình CORS và host mở rộng (Mức: Thấp)
-- Vị trí: `appsettings.json`, `"AllowedHosts": "*"`.
-- Mô tả: Chấp nhận mọi Host header. Không nghiêm trọng trong môi trường demo nhưng nên giới hạn khi deploy.
-- Gán cho: Backend.
+| Mức | Phạm vi | Cách chạy | Khi nào chạy |
+|---|---|---|---|
+| Tự động, backend | Đăng nhập, phân quyền, sản phẩm, giỏ hàng, đặt hàng, hủy đơn, kho, ranh giới module | `dotnet test` | Mỗi PR |
+| Tự động, frontend | Trang và thành phần giao diện | `npm test` | Mỗi PR |
+| Thủ công | 200 ca trong `test_function_qlda.xlsx` | Theo từng bước trong file | Trước mỗi mốc |
+| E2E | 8 kịch bản bên dưới | Thủ công trên bản demo | QA-03 |
 
-### BUG-03 — 26 cảnh báo lint trên frontend (Mức: Thấp)
-- Vị trí: `CartContext.tsx`, các trang Admin (`ProductManagementPage`, `OrderManagementPage`, `InventoryManagementPage`, `CategoryManagementPage`, `AdminDashboardPage`, `UserManagementPage`), `ProductListPage.tsx`.
-- Mô tả: Nhiều `useEffect` thiếu dependency và gọi `setState` đồng bộ trong effect, có thể gây render thừa hoặc dữ liệu cũ.
-- Mong đợi: Lint sạch hoặc có lý do rõ cho từng cảnh báo.
-- Gán cho: Frontend (Anh Quang).
+### Kịch bản E2E cho QA-03
 
-### BUG-04 — CI chưa chạy lint và chưa lưu test report (Mức: Thấp, thuộc QA-02)
-- Vị trí: `.github/workflows/ci.yml`.
-- Mô tả: Không có bước lint; không có artifact test report.
-- Gán cho: Test CI/CD (Bình) — đã xử lý trong PR QA-02.
+Tất cả đều chưa chạy.
 
-### Chưa xác minh
-- Kết quả 67 test frontend đạt nhưng backend chưa chạy được ở môi trường này, nên chưa có kết luận về chất lượng backend.
-- Ruleset GitHub chưa kiểm tra.
+| Mã | Kịch bản | Kết quả mong đợi |
+|---|---|---|
+| E2E-01 | Đăng ký, đăng nhập, đăng xuất | Tạo được tài khoản; sau khi đăng xuất không vào được trang cá nhân |
+| E2E-02 | Tìm, lọc và xem chi tiết sản phẩm | Kết quả khớp điều kiện lọc |
+| E2E-03 | Thêm vào giỏ, chọn địa chỉ, đặt hàng COD | Đơn ở trạng thái `PENDING`, kho giảm đúng số lượng, giỏ trống |
+| E2E-04 | Đặt hàng QR và xác nhận ở trang ngân hàng thử | Thanh toán chuyển từ `PENDING` sang `PAID` |
+| E2E-05 | Hủy đơn `PENDING`, sau đó hủy lại lần nữa | Đơn thành `CANCELLED`, kho chỉ hoàn một lần, lần hủy sau bị từ chối |
+| E2E-06 | Admin chuyển đơn đến `COMPLETED` | Lịch sử được ghi, doanh thu trong báo cáo tăng đúng |
+| E2E-07 | Khách mở trang Admin hoặc đơn của người khác | Bị từ chối, không lộ dữ liệu |
+| E2E-08 | Hai người cùng đặt sản phẩm cuối cùng | Chỉ một đơn thành công, kho không âm |
 
-## 6. Việc tiếp theo
-1. Chạy `dotnet test` trên máy có .NET 10 SDK (hoặc để GitHub Actions chạy khi mở PR), lưu kết quả vào mục 2.
-2. Tạo issue cho BUG-01 đến BUG-04 trên GitHub và gán người theo bảng trên.
-3. Kiểm tra Ruleset trên GitHub (Settings → Rules) và ghi kết quả vào báo cáo tuần `docs/tien-do/`.
+### Tiêu chí đạt
+
+- CI đạt cả hai job.
+- 8 kịch bản E2E đạt.
+- Không còn lỗi mức Cao chưa xử lý.
+
+## 7. Rà soát bộ ca kiểm thử thủ công
+
+File `test_function_qlda.xlsx` được cập nhật lần cuối ngày 08/10/2026: 185 ca Pass, 15 ca Fail. Tôi đối chiếu 15 ca Fail với code hiện tại, chưa chạy lại trên giao diện.
+
+| Ca | Nội dung | Hiện trạng theo code |
+|---|---|---|
+| TK048 | Hai phiên xuất kho cùng lúc | Còn lỗi, xem PH-01 |
+| DK073 | Đăng ký với số điện thoại có chữ | Còn lỗi |
+| TT025 | Địa chỉ giao hàng có số điện thoại chứa chữ | Còn lỗi |
+| TT054 | Thiếu phường/xã | Còn lỗi, cần Team leader chốt có bắt buộc hay không |
+| SP201 | Trùng SKU nhưng không báo rõ trường sai | Còn lỗi |
+| KH025 | Lọc giá thấp nhất lớn hơn giá cao nhất | Còn lỗi |
+| KH048 | Tìm sản phẩm có khoảng trắng đầu/cuối | Còn lỗi khi nhập ở ô tìm trong trang sản phẩm |
+| ND017 | Tìm người dùng có khoảng trắng đầu/cuối | Còn lỗi |
+| ND029 | Khóa tài khoản | Còn thiếu chức năng |
+| LS005 | Hủy đơn `PENDING` | Sửa một phần, xem PH-04 và PH-05 |
+| LS007 | Không cho hủy đơn `SHIPPING`, `COMPLETED` | API đã chặn nhưng chưa có test tự động; xem thêm PH-02 |
+| LS008 | Không hủy lại đơn đã hủy | Đã sửa, có test tự động |
+| TTCK004, TTCK005, TTCK006 | Đối soát chuyển khoản | Ngoài phạm vi: nhóm chỉ dùng QR mô phỏng |
+
+Lưu ý: 50 trong 185 ca Pass ghi "Kết quả mô phỏng" ở cột Actual Result. Các ca này cần chạy thật trước khi dùng làm bằng chứng nghiệm thu.
+
+## 8. Việc tiếp theo
+
+| Việc | Phụ trách |
+|---|---|
+| Review và merge PR #8 | Team leader hoặc Backend |
+| Bật branch protection cho `main` và `develop` | Chủ repo |
+| Thay khóa JWT (issue #9) | Backend |
+| Xác nhận PH-01 đến PH-05 | Backend và Frontend |
+| Chạy lại 15 ca Fail và 50 ca mô phỏng | Test CI/CD |
+| QA-03: chạy E2E, deploy demo, hướng dẫn rollback | Test CI/CD, sau khi FE-02, FE-03, BE-03, AI-02 hoàn tất |
