@@ -50,7 +50,7 @@ jobs:
     name: frontend
     runs-on: windows-latest
     timeout-minutes: 15
-    if: hashFiles('frontend/package.json') != ''
+  
 
     defaults:
       run:
