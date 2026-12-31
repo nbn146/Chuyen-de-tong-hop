@@ -36,13 +36,21 @@ jobs:
         run: dotnet build backend/ECommerce.slnx --configuration Release --no-restore
 
       - name: Test backend
-        run: dotnet test backend/ECommerce.slnx --configuration Release --no-build --no-restore
+        run: dotnet test backend/ECommerce.slnx --configuration Release --no-build --no-restore --logger "trx;LogFileName=backend-test-results.trx" --results-directory TestResults
+
+      - name: Upload backend test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-report
+          path: TestResults/*.trx
+          if-no-files-found: warn
 
   frontend:
     name: frontend
     runs-on: windows-latest
     timeout-minutes: 15
-    if: hashFiles('frontend/package.json') != ''
+  
 
     defaults:
       run:
@@ -64,8 +72,19 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Lint frontend
+        run: npm run lint
+
       - name: Test frontend
-        run: npm test
+        run: npm test -- --reporter=default --reporter=junit --outputFile.junit=test-results/frontend-junit.xml
 
       - name: Build frontend
         run: npm run build
+
+      - name: Upload frontend test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-test-report
+          path: frontend/test-results/frontend-junit.xml
+          if-no-files-found: warn
